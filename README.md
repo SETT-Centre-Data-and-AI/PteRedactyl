@@ -56,7 +56,7 @@ This work is licensed under a
 [SETT]: https://github.com/SETT-Centre-Data-and-AI
 
 # 🧑‍🔬 Authors
-Valediction was developed by Cai Davis and Michael George at University Hospital Southampton NHSFT's Data & AI Research Unit (DAIR) - part of the [Southampton Emerging Therapies and Technology (SETT) Centre][SETT].
+PteRedactyl was developed by Cai Davis and Michael George at University Hospital Southampton NHSFT's Data & AI Research Unit (DAIR) - part of the [Southampton Emerging Therapies and Technology (SETT) Centre][SETT].
 <p align="center">
   <a href="https://github.com/SETT-Centre-Data-and-AI">
     <img src="docs/images/SETT Header.png" alt="NHS UHS SETT Centre">

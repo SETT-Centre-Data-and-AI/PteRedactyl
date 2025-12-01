@@ -1,87 +1,97 @@
 name: Publish to PyPI
 
+# ================================================================= #
+# Publish to PyPI
+# Publishes from PUBLIC repo manually or when PR to release is closed
+# ================================================================= #
+
 on:
+  pull_request:
+    branches: [release]
+    types: [closed]
   workflow_dispatch: {}
 
-env:
-  RELEASE_REPO: SETT-Centre-Data-and-AI/PteRedactyl
-  RELEASE_BRANCH: main
-  PYTHON_VERSION: '3.13'
-  PYPI_USERNAME: __token__
-  PYPI_TOKEN_SECRET_NAME: PYPI_API_TOKEN
-
 jobs:
-  build-and-publish:
+  env-config:
+    uses: ./.github/workflows/config.yaml
+
+  publish-to-pypi:
+    needs: env-config
+    if: > # in public repo, and PR merged or run manually
+      github.repository == needs.env-config.outputs.PUBLIC_REPO &&
+      (
+        (github.event_name == 'workflow_dispatch' &&
+         github.ref_name == needs.env-config.outputs.PUBLIC_REPO_RELEASE_BRANCH) ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.merged == true)
+      )
+
     runs-on: ubuntu-latest
     permissions:
       contents: read
     environment: pypi
 
-    steps:
-    # 1. Decide whether to publish
-    - name: Decide whether to publish
-      env:
-        RELEASE_REPO: ${{ env.RELEASE_REPO }}
-        RELEASE_BRANCH: ${{ env.RELEASE_BRANCH }}
-        CURRENT_REPO: ${{ github.repository }}
-        CURRENT_REF_NAME: ${{ github.ref_name }}
-      run: |
-        echo "Current repo: $CURRENT_REPO"
-        echo "Current ref: $CURRENT_REF_NAME"
-        echo "Release repo: $RELEASE_REPO"
-        echo "Release branch: $RELEASE_BRANCH"
+    env:
+      # From shared config
+      PACKAGE_NAME: ${{ needs.env-config.outputs.PACKAGE_NAME }}
+      PUBLIC_REPO: ${{ needs.env-config.outputs.PUBLIC_REPO }}
+      PUBLIC_REPO_RELEASE_BRANCH: ${{ needs.env-config.outputs.PUBLIC_REPO_RELEASE_BRANCH }}
 
-        NEED_PUBLISH=false
-        if [[ "$CURRENT_REPO" == "$RELEASE_REPO" && "$CURRENT_REF_NAME" == "$RELEASE_BRANCH" ]]; then
-          NEED_PUBLISH=true
+      # Publish config
+      PYTHON_VERSION: '3.13'
+      PYPI_USERNAME: __token__
+
+    steps:
+    - name: Show Publish Context
+      run: |
+        echo "Repo:        $GITHUB_REPOSITORY"
+        echo "Branch:      $GITHUB_REF_NAME"
+        echo "Event:       $GITHUB_EVENT_NAME"
+
+    - name: Verify PyPI token exists
+      env:
+        TOKEN: ${{ secrets.PYPI_TOKEN }}
+      run: |
+        if [ -z "$TOKEN" ]; then
+          echo "❌ ERROR: PYPI_TOKEN is missing or empty in repo secrets."
+          echo "Please set PYPI_TOKEN in the PUBLIC repository:"
+          echo "  Settings → Secrets and variables → Actions → PYPI_TOKEN"
+          exit 1
+        else
+          echo "✅ PYPI_TOKEN is present"
         fi
 
-        echo "NEED_PUBLISH=$NEED_PUBLISH" >> "$GITHUB_ENV"
-        echo "NEED_PUBLISH is $NEED_PUBLISH"
-
-    # 2. Early exit if we shouldn't publish
-    - name: Stop if publish not needed
-      if: env.NEED_PUBLISH != 'true'
-      run: |
-        echo "Publish not required for this invocation. Exiting job."
-        exit 0
-
-    # 3. Checkout
-    - name: Checkout code
+    - name: Checkout Code
       uses: actions/checkout@v4
 
-    # 4. Python setup
     - name: Setup Python
       uses: actions/setup-python@v5
       with:
         python-version: ${{ env.PYTHON_VERSION }}
 
-    # 5. Install build tools
-    - name: Install build tools
+    - name: Install Build Tools
       run: |
         python -m pip install --upgrade pip
         python -m pip install --upgrade build twine
 
-    # 6. Build distributions
-    - name: Build dists
+    - name: Build Distributions
       run: python -m build
 
-    # 7. Validate distributions
-    - name: Validate dists
+    - name: Validate Distributions
       run: python -m twine check dist/*
 
-    # 8. Install wheel and smoke test
-    - name: Install wheel and smoke test
+    - name: Install Wheel & Smoke Test
       run: |
         python -m pip install dist/*.whl
         python - << 'PY'
-        import pteredactyl
-        print("pteredactyl OK, version:", getattr(pteredactyl, "__version__", "unknown"))
+        import importlib
+        pkg = "${{ env.PACKAGE_NAME }}"
+        m = importlib.import_module(pkg)
+        print(f"{pkg} OK, version:", getattr(m, "__version__", "unknown"))
         PY
 
-    # 9. Publish to PyPI
     - name: Publish to PyPI
       env:
         TWINE_USERNAME: ${{ env.PYPI_USERNAME }}
-        TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        TWINE_PASSWORD: ${{ secrets.PYPI_TOKEN }}
       run: python -m twine upload dist/*
