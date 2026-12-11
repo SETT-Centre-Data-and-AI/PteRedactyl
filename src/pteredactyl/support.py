@@ -1,4 +1,6 @@
 import re
+import subprocess
+import sys
 from collections.abc import Sequence
 from logging import Logger
 from typing import Any
@@ -9,6 +11,7 @@ from presidio_analyzer.nlp_engine import NlpEngine, NlpEngineProvider
 from presidio_analyzer.recognizer_result import RecognizerResult
 
 from pteredactyl.defaults import SPACY_LABELS_TO_IGNORE
+from pteredactyl.exceptions import ModelDownloadCertificateError
 from pteredactyl.recognisers.pteredactyl_recogniser import (
     PTEREDACTYL_RECOGNISER_NAME,
     PteredactylRecogniser,
@@ -128,14 +131,38 @@ def load_spacy_model(spacy_model: str) -> None:
     """
     if not spacy.util.is_package(spacy_model):
         print(f"Downloading model '{spacy_model}' for the first time, please wait...")
-        spacy.cli.download(spacy_model)
+        command = [sys.executable, "-m", "spacy", "download", spacy_model]
+        result = subprocess.run(command, capture_output=True, check=False, text=True)
+        if result.returncode:
+            error = subprocess.CalledProcessError(
+                result.returncode,
+                command,
+                output=result.stdout,
+                stderr=result.stderr,
+            )
+            output = f"{result.stdout or ''}\n{result.stderr or ''}"
+            if _is_certificate_verification_error(output):
+                raise ModelDownloadCertificateError(spacy_model) from error
+            raise error
 
 
 def load_transformers_recognizer(model_path: str) -> TransformersRecogniser:
-    config = _get_config(model_path=model_path)
-    transformers_recognizer = TransformersRecogniser(model_path=model_path)
-    transformers_recognizer.load_transformer(**config)
+    try:
+        config = _get_config(model_path=model_path)
+        transformers_recognizer = TransformersRecogniser(model_path=model_path)
+        transformers_recognizer.load_transformer(**config)
+    except OSError as error:
+        if _is_certificate_verification_error(str(error)):
+            raise ModelDownloadCertificateError(model_path) from error
+        raise
     return transformers_recognizer
+
+
+def _is_certificate_verification_error(message: str) -> bool:
+    message = message.casefold()
+    return (
+        "certificate_verify_failed" in message or "certificate verify failed" in message
+    )
 
 
 def load_nlp_configuration(language: str, spacy_model: str) -> dict[str, Any]:
