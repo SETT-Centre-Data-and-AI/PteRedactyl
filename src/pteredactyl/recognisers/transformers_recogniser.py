@@ -87,7 +87,6 @@ class TransformersRecogniser(EntityRecognizer):
             # Will attempt to group sub-entities to word level
             aggregation_strategy=self.aggregation_mechanism,
             device=device,
-            framework="pt",
             ignore_labels=self.ignore_labels,
         )
 
